@@ -274,11 +274,14 @@ class _AdminKalenderPageState extends State<AdminKalenderPage> {
             "staff_nama": staffNama,
             "tenggat": tenggatText,
             "diberikan": diberikanText,
+
             "mulai": mulaiText,
+
             "diserahkan": diserahkanText,
             "sudah_serah": sudahSerah,
           });
         }
+
       } catch (_) {}
     }
 

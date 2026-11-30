@@ -205,7 +205,9 @@ class _StaffKalenderPageState extends State<StaffKalenderPage> {
             "raw_status": rawStatus,
             "tenggat": tenggatText,
             "diberikan": diberikanText,
+
             "mulai": mulaiText,
+
             "diserahkan": diserahkanText,
             "sudah_serah": sudahSerah,
           });

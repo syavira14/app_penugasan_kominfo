@@ -103,6 +103,7 @@ bool _isActive(Map<String, dynamic> t) {
 bool _isBusy(List<Map<String, dynamic>> tasks) =>
     tasks.where(_isActive).length >= 5;
 
+
 int _otherStatusOrder(Map<String, dynamic> task) {
   switch ((task['status'] ?? 'Pending').toString()) {
     case 'Pending':
@@ -136,6 +137,26 @@ bool _overlapsMonth(Map<String, dynamic> t, int month, int year) {
   final hi = s.isBefore(e) ? e : s;
   return lo.isBefore(monthEnd) && !hi.isBefore(monthStart);
 }
+
+/// Apakah sebuah tugas mencakup tanggal [day]
+/// (tanggal mulai s/d tanggal selesai, inklusif).
+/// Tugas satu hari (mulai = selesai) hanya mencakup hari itu saja.
+bool _coversDay(Map<String, dynamic> t, DateTime day) {
+  final start = t['mulai'] as DateTime?;
+  final end = (t['selesai'] as DateTime?) ?? start;
+  if (start == null || end == null) return false;
+  final s = DateTime(start.year, start.month, start.day);
+  final e = DateTime(end.year, end.month, end.day);
+  final d = DateTime(day.year, day.month, day.day);
+  final lo = s.isBefore(e) ? s : e;
+  final hi = s.isBefore(e) ? e : s;
+  return !d.isBefore(lo) && !d.isAfter(hi);
+}
+
+/// Staff dianggap sibuk pada [day] bila ada tugas belum selesai
+/// yang rentang tanggalnya mencakup hari tersebut (kapasitas 1 tugas/hari).
+bool _busyOn(List<Map<String, dynamic>> tasks, DateTime day) =>
+    tasks.any((t) => _isActive(t) && _coversDay(t, day));
 
 int _byDeadline(Map<String, dynamic> a, Map<String, dynamic> b) {
   final da = a['deadline'] as DateTime?;
@@ -443,10 +464,15 @@ class _RekapanPribadiPageState extends State<RekapanPribadiPage> {
     final persen = total > 0 ? selesai / total : 0.0;
     int count(String p) => given.where((t) => t['prioritas'] == p).length;
 
+
     // Sama seperti halaman Status Staff: Sibuk jika total tugas aktif
     // sudah mencapai 5. Pending dan Antrean tidak masuk hitungan.
     final int totalTugasAktif = all.where(_isActive).length;
     final bool sibukHariIni = _isBusy(all);
+
+    // Status ditentukan per tanggal: sibuk bila hari ini ada tugas belum
+    // selesai yang rentang tanggalnya mencakup hari ini.
+    final bool sibukHariIni = _busyOn(all, DateTime.now());
 
     return ResponsiveContent(
       child: SingleChildScrollView(
@@ -705,7 +731,11 @@ class _RekapanPribadiPageState extends State<RekapanPribadiPage> {
                 ),
               ),
               Text(
+
                 '$activeCount/5',
+
+                '$activeCount',
+
                 style: TextStyle(
                   fontWeight: FontWeight.bold,
                   color: _navy,
@@ -714,6 +744,7 @@ class _RekapanPribadiPageState extends State<RekapanPribadiPage> {
               ),
             ],
           ),
+
           SizedBox(height: 6 * scale),
           Text(
             activeCount >= 5
@@ -721,6 +752,7 @@ class _RekapanPribadiPageState extends State<RekapanPribadiPage> {
                 : 'Masih dapat menerima ${5 - activeCount} tugas aktif lagi sebelum berstatus Sibuk.',
             style: TextStyle(fontSize: 11 * scale, color: Colors.grey.shade700),
           ),
+
         ],
       ),
     );

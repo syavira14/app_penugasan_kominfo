@@ -93,6 +93,7 @@ DateTime? _parseDate(dynamic v) {
 String _fmtDate(DateTime? d) =>
     d == null ? '-' : '${d.day} ${_shortMonths[d.month - 1]} ${d.year}';
 
+
 bool _givenIn(Map<String, dynamic> t, int month, int year) {
   final d = t['mulai'] as DateTime?;
   return d != null && d.month == month && d.year == year;
@@ -138,6 +139,26 @@ bool _coversDay(Map<String, dynamic> t, DateTime day) {
 
   return !d.isBefore(lo) && !d.isAfter(hi);
 }
+
+/// Apakah sebuah tugas mencakup tanggal [day]
+/// (tanggal mulai s/d tanggal selesai, inklusif).
+/// Tugas satu hari (mulai = selesai) hanya mencakup hari itu saja.
+bool _coversDay(Map<String, dynamic> t, DateTime day) {
+  final start = t['mulai'] as DateTime?;
+  final end = (t['selesai'] as DateTime?) ?? start;
+  if (start == null || end == null) return false;
+  final s = DateTime(start.year, start.month, start.day);
+  final e = DateTime(end.year, end.month, end.day);
+  final d = DateTime(day.year, day.month, day.day);
+  final lo = s.isBefore(e) ? s : e;
+  final hi = s.isBefore(e) ? e : s;
+  return !d.isBefore(lo) && !d.isAfter(hi);
+}
+
+/// Staff dianggap sibuk pada [day] bila ada tugas belum selesai
+/// yang rentang tanggalnya mencakup hari tersebut (kapasitas 1 tugas/hari).
+bool _busyOn(List<Map<String, dynamic>> tasks, DateTime day) =>
+    tasks.any((t) => _isActive(t) && _coversDay(t, day));
 
 Color _prioColor(String p) {
   if (p == 'Tinggi') return Colors.red.shade600;
@@ -343,6 +364,8 @@ class _StatusStaffPageState extends State<StatusStaffPage>
   ) {
     final rows = <Map<String, dynamic>>[];
 
+    final today = DateTime.now();
+
     for (final doc in docs) {
       final staff = doc.data();
       final role = (staff['role'] ?? 'staff').toString().toLowerCase();
@@ -371,8 +394,14 @@ class _StatusStaffPageState extends State<StatusStaffPage>
         'active': active,
         'current': active.isEmpty ? null : active.first,
 
+
         // 0-4 aktif = Tersedia, 5 atau lebih = Sibuk.
         'status': active.length >= _maxActiveTasks ? 'Sibuk' : 'Tersedia',
+
+        // Sibuk bila hari ini ada tugas belum selesai yang rentangnya
+        // mencakup hari ini (kapasitas 1 tugas per hari).
+        'status': _busyOn(tasks, today) ? 'Sibuk' : 'Tersedia',
+
       });
     }
 
@@ -754,6 +783,9 @@ class _StatusStaffPageState extends State<StatusStaffPage>
     final ts = r['tasks'] as List<Map<String, dynamic>>;
     final now = DateTime.now();
 
+
+    // Total tugas bulan ini dihitung dari tugas yang DIBERIKAN pada bulan ini.
+
     final currentMonthTasks = ts
         .where((t) => _givenIn(t, now.month, now.year))
         .length;
@@ -822,8 +854,13 @@ class _StatusStaffPageState extends State<StatusStaffPage>
             Expanded(
               flex: 12,
               child: Text(
+
                 '$activeCount/$_maxActiveTasks',
                 style: TextStyle(
+
+                '${(r['active'] as List).length}',
+                style: const TextStyle(
+
                   fontSize: AppTypography.small,
                   fontWeight: FontWeight.w600,
                   color: activeCount >= _maxActiveTasks
@@ -993,11 +1030,15 @@ class _StatusStaffPageState extends State<StatusStaffPage>
             const SizedBox(height: 12),
             Row(
               children: [
+
                 _mobileStatBox(
                   'Aktif',
                   '${active.length}/$_maxActiveTasks',
                   _blue,
                 ),
+
+                _mobileStatBox('Aktif', '${active.length}', _blue),
+
                 _mobileStatBox(
                   'Tinggi',
                   '${count('Tinggi')}',
@@ -1063,6 +1104,7 @@ class _StatusStaffPageState extends State<StatusStaffPage>
   Widget _workloadCard(List<Map<String, dynamic>> rows) {
     final now = DateTime.now();
 
+
     int totalBy(String p) {
       var n = 0;
 
@@ -1071,6 +1113,16 @@ class _StatusStaffPageState extends State<StatusStaffPage>
           if (t['prioritas'] == p && _givenIn(t, now.month, now.year)) {
             n++;
           }
+        }
+      }
+
+
+    // Jumlah tugas yang diberikan bulan ini untuk seluruh staff, per prioritas.
+    int totalBy(String p) {
+      var n = 0;
+      for (final r in rows) {
+        for (final t in (r['tasks'] as List<Map<String, dynamic>>)) {
+          if (t['prioritas'] == p && _givenIn(t, now.month, now.year)) n++;
         }
       }
 
@@ -1175,7 +1227,11 @@ class _StatusStaffPageState extends State<StatusStaffPage>
                 SizedBox(width: 8),
                 Expanded(
                   child: Text(
+
                     'Status karyawan ditentukan berdasarkan jumlah tugas yang sedang berlangsung. Pending tidak dihitung sebagai tugas aktif. Karyawan dianggap sibuk jika memiliki minimal 5 tugas aktif.',
+
+                    'Status karyawan ditentukan per tanggal.\nSatu karyawan mengerjakan satu tugas dalam satu hari, termasuk tugas luar kantor.',
+
                     style: TextStyle(
                       fontSize: AppTypography.caption,
                       color: Color(0xFF475569),
@@ -1258,16 +1314,26 @@ class _StatusStaffPageState extends State<StatusStaffPage>
             Icons.check_circle,
             Colors.green.shade700,
             'Tersedia',
+
             'Memiliki 0 sampai 4 tugas aktif',
             'Masih bisa menerima tugas baru.',
+
+            'Tidak ada tugas aktif hari ini',
+            'Masih bisa menerima tugas baru pada hari ini.',
+
           ),
           const Divider(height: 8),
           item(
             Icons.work_rounded,
             Colors.orange.shade700,
             'Sibuk',
+
             'Memiliki minimal 5 tugas aktif',
             'Tidak tersedia untuk menerima tugas tambahan.',
+
+            'Ada tugas aktif yang berjalan hari ini',
+            'Tidak bisa diberi tugas di tanggal yang sama.',
+
           ),
         ],
       ),
@@ -1532,6 +1598,9 @@ class _StatusStaffDetailPageState extends State<StatusStaffDetailPage> {
             return db.compareTo(da);
           });
 
+
+    // Kinerja: hanya tugas yang DIBERIKAN pada bulan terpilih.
+
     int count(String p) => widget.tasks
         .where(
           (t) =>
@@ -1539,12 +1608,25 @@ class _StatusStaffDetailPageState extends State<StatusStaffDetailPage> {
         )
         .length;
 
+
     final totalPeriode = widget.tasks
         .where((t) => _givenIn(t, _selectedMonth, _selectedYear))
         .length;
 
     // Status karyawan berdasarkan seluruh tugas Berlangsung.
     final dynamicStatus = _isBusy(widget.tasks) ? 'Sibuk' : 'Tersedia';
+
+    // Total seluruh tugas yang diberikan pada periode terpilih (semua prioritas).
+    final int totalPeriode = widget.tasks
+        .where((t) => _givenIn(t, _selectedMonth, _selectedYear))
+        .length;
+
+    // Status ditentukan per tanggal: sibuk bila hari ini ada tugas belum
+    // selesai yang rentang tanggalnya mencakup hari ini.
+    final dynamicStatus = _busyOn(widget.tasks, DateTime.now())
+        ? 'Sibuk'
+        : 'Tersedia';
+
 
     final phone =
         (widget.staff['no_hp'] ??
@@ -1694,6 +1776,7 @@ class _StatusStaffDetailPageState extends State<StatusStaffDetailPage> {
             ),
             child: Row(
               children: [
+
                 const Expanded(
                   child: Text(
                     'Total tugas aktif',
@@ -1707,6 +1790,27 @@ class _StatusStaffDetailPageState extends State<StatusStaffDetailPage> {
                     color: _navy,
                     fontSize: AppTypography.subtitle,
                   ),
+
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Total tugas aktif',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          color: _navy,
+                        ),
+                      ),
+                    ),
+                    Text(
+                      '${active.length}',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        color: _navy,
+                      ),
+                    ),
+                  ],
+
                 ),
               ],
             ),

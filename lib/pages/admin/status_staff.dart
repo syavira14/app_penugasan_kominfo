@@ -7,13 +7,13 @@ import '../../theme/app_theme.dart';
 import '../../widgets/admin_header.dart';
 import 'admin_sidebar.dart';
 
-// ─────────────────────────── Konstanta & Helper ───────────────────────────
+// ─────────────────────────── KONSTANTA ───────────────────────────
 
 const _navy = AppPalette.navy;
 const _blue = AppPalette.blue;
-const _sky = AppPalette.sky;
 const _bg = AppPalette.background;
 const _sideWidth = 360.0;
+const int _maxActiveTasks = 5;
 
 const _months = [
   'Januari',
@@ -29,6 +29,7 @@ const _months = [
   'November',
   'Desember',
 ];
+
 const _shortMonths = [
   'Jan',
   'Feb',
@@ -43,6 +44,8 @@ const _shortMonths = [
   'Nov',
   'Des',
 ];
+
+// ─────────────────────────── HELPER ───────────────────────────
 
 String _taskStatus(dynamic value) {
   switch ((value ?? 'pending').toString().toLowerCase()) {
@@ -74,6 +77,7 @@ String _priorityOf(Map<String, dynamic> a, Map<String, dynamic>? task) {
               'sedang')
           .toString()
           .toLowerCase();
+
   if (p.contains('tinggi') || p == 'high') return 'Tinggi';
   if (p.contains('rendah') || p == 'low') return 'Rendah';
   return 'Sedang';
@@ -89,29 +93,52 @@ DateTime? _parseDate(dynamic v) {
 String _fmtDate(DateTime? d) =>
     d == null ? '-' : '${d.day} ${_shortMonths[d.month - 1]} ${d.year}';
 
-/// Total tugas dihitung dari bulan tugas DIBERIKAN (tanggal mulai).
+
 bool _givenIn(Map<String, dynamic> t, int month, int year) {
   final d = t['mulai'] as DateTime?;
   return d != null && d.month == month && d.year == year;
 }
 
-/// Tugas dianggap "berjalan" di sebuah bulan bila rentang
-/// diberikan -> tenggat menyentuh bulan tersebut (bisa lintas bulan/tahun).
 bool _overlapsMonth(Map<String, dynamic> t, int month, int year) {
   final start = t['mulai'] as DateTime?;
   final end = (t['selesai'] as DateTime?) ?? start;
+
   if (start == null || end == null) return false;
+
   final monthStart = DateTime(year, month, 1);
   final monthEnd = DateTime(year, month + 1, 1);
+
   final s = DateTime(start.year, start.month, start.day);
   final e = DateTime(end.year, end.month, end.day);
+
   final lo = s.isBefore(e) ? s : e;
   final hi = s.isBefore(e) ? e : s;
+
   return lo.isBefore(monthEnd) && !hi.isBefore(monthStart);
 }
 
-bool _isActive(Map<String, dynamic> t) =>
-    t['status'] != 'Selesai' && t['status'] != 'Antrean';
+// HANYA tugas Berlangsung yang dihitung sebagai tugas aktif.
+bool _isActive(Map<String, dynamic> t) => t['status'] == 'Berlangsung';
+
+// Status sibuk jika tugas Berlangsung mencapai minimal 5.
+bool _isBusy(List<Map<String, dynamic>> tasks) =>
+    tasks.where(_isActive).length >= _maxActiveTasks;
+
+bool _coversDay(Map<String, dynamic> t, DateTime day) {
+  final start = t['mulai'] as DateTime?;
+  final end = (t['selesai'] as DateTime?) ?? start;
+
+  if (start == null || end == null) return false;
+
+  final s = DateTime(start.year, start.month, start.day);
+  final e = DateTime(end.year, end.month, end.day);
+  final d = DateTime(day.year, day.month, day.day);
+
+  final lo = s.isBefore(e) ? s : e;
+  final hi = s.isBefore(e) ? e : s;
+
+  return !d.isBefore(lo) && !d.isAfter(hi);
+}
 
 /// Apakah sebuah tugas mencakup tanggal [day]
 /// (tanggal mulai s/d tanggal selesai, inklusif).
@@ -190,11 +217,13 @@ Widget _workBadge(String status) => status == 'Sibuk'
 Widget _avatar(Map<String, dynamic> s, double radius) {
   final b = (s['foto_base64'] ?? '').toString();
   ImageProvider? image;
+
   if (b.isNotEmpty) {
     try {
       image = MemoryImage(base64Decode(b));
     } catch (_) {}
   }
+
   return CircleAvatar(
     radius: radius,
     backgroundColor: const Color(0xFFEAF3FC),
@@ -217,7 +246,7 @@ BoxDecoration _card([double r = 16]) => BoxDecoration(
   ],
 );
 
-// ─────────────────────────────── Halaman Utama ───────────────────────────────
+// ─────────────────────────── HALAMAN STATUS STAFF ───────────────────────────
 
 class StatusStaffPage extends StatefulWidget {
   const StatusStaffPage({super.key});
@@ -229,11 +258,14 @@ class StatusStaffPage extends StatefulWidget {
 class _StatusStaffPageState extends State<StatusStaffPage>
     with AutomaticKeepAliveClientMixin {
   static const _perPage = 10;
+
   final db = FirebaseFirestore.instance;
   final search = TextEditingController();
+
   String query = '';
   String filter = 'Semua';
   int page = 0;
+
   late Future<List<Map<String, dynamic>>> _assignFuture;
 
   @override
@@ -256,17 +288,19 @@ class _StatusStaffPageState extends State<StatusStaffPage>
       db.collection('penugasan').get(),
       db.collection('tugas').get(),
     ]);
+
     final tugas = {for (final d in snaps[1].docs) d.id: d.data()};
+
     final out = <Map<String, dynamic>>[];
+
     for (final doc in snaps[0].docs) {
       final a = doc.data();
       final task = tugas[(a['tugas_id'] ?? '').toString()];
 
-      // Tenggat (tanggal selesai yang direncanakan)
       final tenggat = _parseDate(
         task?['tanggal_selesai_tugas'] ?? a['deadline'] ?? a['tenggat'],
       );
-      // Tanggal tugas diberikan / mulai
+
       final diberikan =
           _parseDate(
             task?['tanggal_mulai_tugas'] ??
@@ -300,10 +334,10 @@ class _StatusStaffPageState extends State<StatusStaffPage>
         'prioritas': _priorityOf(a, task),
         'mulai': diberikan,
         'selesai': tenggat,
-        // dipakai untuk urutan & tampilan tenggat
         'deadline': tenggat ?? diberikan,
       });
     }
+
     return out;
   }
 
@@ -314,10 +348,12 @@ class _StatusStaffPageState extends State<StatusStaffPage>
   ) {
     final name = (staff['nama'] ?? '').toString().trim().toLowerCase();
     final nip = (staff['nip'] ?? '').toString();
+
     return assignments.where((a) {
       final byUid = (a['uid'] as String).isNotEmpty && a['uid'] == uid;
       final byName = name.isNotEmpty && a['nama'] == name;
       final byNip = nip.isNotEmpty && a['nip'] == nip;
+
       return byUid || byName || byNip;
     }).toList();
   }
@@ -327,39 +363,57 @@ class _StatusStaffPageState extends State<StatusStaffPage>
     List<Map<String, dynamic>> assignments,
   ) {
     final rows = <Map<String, dynamic>>[];
+
     final today = DateTime.now();
+
     for (final doc in docs) {
       final staff = doc.data();
       final role = (staff['role'] ?? 'staff').toString().toLowerCase();
+
       if (role == 'admin' || role == 'atasan') continue;
+
       final tasks = _tasksFor(staff, doc.id, assignments);
+
+      // Hanya status BERLANGSUNG yang masuk daftar aktif.
       final active = tasks.where(_isActive).toList()
         ..sort((a, b) {
           final da = a['deadline'] as DateTime?;
-          final dbl = b['deadline'] as DateTime?;
-          if (da == null && dbl == null) return 0;
+          final db = b['deadline'] as DateTime?;
+
+          if (da == null && db == null) return 0;
           if (da == null) return 1;
-          if (dbl == null) return -1;
-          return da.compareTo(dbl);
+          if (db == null) return -1;
+
+          return da.compareTo(db);
         });
+
       rows.add({
         'id': doc.id,
         'staff': staff,
         'tasks': tasks,
         'active': active,
         'current': active.isEmpty ? null : active.first,
+
+
+        // 0-4 aktif = Tersedia, 5 atau lebih = Sibuk.
+        'status': active.length >= _maxActiveTasks ? 'Sibuk' : 'Tersedia',
+
         // Sibuk bila hari ini ada tugas belum selesai yang rentangnya
         // mencakup hari ini (kapasitas 1 tugas per hari).
         'status': _busyOn(tasks, today) ? 'Sibuk' : 'Tersedia',
+
       });
     }
+
     return rows;
   }
 
   @override
   Widget build(BuildContext context) {
     super.build(context);
+
     final wide = MediaQuery.of(context).size.width >= 900;
+
     return Scaffold(
       backgroundColor: _bg,
       drawer: wide ? null : const AdminSidebar(currentIndex: 3, isDrawer: true),
@@ -377,9 +431,11 @@ class _StatusStaffPageState extends State<StatusStaffPage>
                       if (snap.hasError) {
                         return _message('Gagal memuat staff: ${snap.error}');
                       }
+
                       if (!snap.hasData) {
                         return const Center(child: CircularProgressIndicator());
                       }
+
                       return FutureBuilder<List<Map<String, dynamic>>>(
                         future: _assignFuture,
                         builder: (context, aSnap) {
@@ -388,12 +444,15 @@ class _StatusStaffPageState extends State<StatusStaffPage>
                               'Gagal memuat penugasan: ${aSnap.error}',
                             );
                           }
+
                           if (!aSnap.hasData) {
                             return const Center(
                               child: CircularProgressIndicator(),
                             );
                           }
+
                           final all = _buildRows(snap.data!.docs, aSnap.data!);
+
                           return _content(all, wide);
                         },
                       );
@@ -410,24 +469,29 @@ class _StatusStaffPageState extends State<StatusStaffPage>
 
   Widget _content(List<Map<String, dynamic>> all, bool wide) {
     final q = query.toLowerCase().trim();
+
     final filtered = all.where((r) {
       final s = r['staff'] as Map<String, dynamic>;
+
       bool has(String k) => (s[k] ?? '').toString().toLowerCase().contains(q);
+
       final matches = q.isEmpty || has('nama') || has('nip') || has('jabatan');
+
       return matches && (filter == 'Semua' || r['status'] == filter);
     }).toList();
 
     final pages = math.max(1, (filtered.length / _perPage).ceil());
     final pg = page.clamp(0, pages - 1);
+
     final shown = filtered.skip(pg * _perPage).take(_perPage).toList();
 
     return LayoutBuilder(
       builder: (context, c) {
         final twoCol = c.maxWidth >= 1100;
+
         final main = Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Ringkasan sekarang tampil juga di mobile (versi ringkas).
             _summary(all, compact: !wide),
             SizedBox(height: wide ? 16 : 12),
             _toolbar(wide),
@@ -440,6 +504,7 @@ class _StatusStaffPageState extends State<StatusStaffPage>
               Column(children: [_mobileList(shown), _pager(pg, pages)]),
           ],
         );
+
         final side = Column(
           children: [
             _workloadCard(all),
@@ -447,10 +512,10 @@ class _StatusStaffPageState extends State<StatusStaffPage>
             _statusInfoCard(),
           ],
         );
+
         return SingleChildScrollView(
           padding: EdgeInsets.all(wide ? 24 : 16),
           child: !wide
-              // Mobile: kartu keterangan ditaruh di bawah daftar staff.
               ? Column(children: [main, const SizedBox(height: 16), side])
               : twoCol
               ? Row(
@@ -475,7 +540,7 @@ class _StatusStaffPageState extends State<StatusStaffPage>
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.05),
+            color: Colors.black.withOpacity(.05),
             blurRadius: 10,
             offset: const Offset(0, 3),
           ),
@@ -512,6 +577,7 @@ class _StatusStaffPageState extends State<StatusStaffPage>
         ),
       ),
     );
+
     final segmented = Container(
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
@@ -519,7 +585,7 @@ class _StatusStaffPageState extends State<StatusStaffPage>
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.05),
+            color: Colors.black.withOpacity(.05),
             blurRadius: 10,
             offset: const Offset(0, 3),
           ),
@@ -529,6 +595,7 @@ class _StatusStaffPageState extends State<StatusStaffPage>
         mainAxisSize: MainAxisSize.min,
         children: ['Semua', 'Tersedia', 'Sibuk'].map((f) {
           final sel = filter == f;
+
           return InkWell(
             borderRadius: BorderRadius.circular(12),
             onTap: () => setState(() {
@@ -554,6 +621,7 @@ class _StatusStaffPageState extends State<StatusStaffPage>
         }).toList(),
       ),
     );
+
     if (wide) {
       return Row(
         children: [
@@ -563,6 +631,7 @@ class _StatusStaffPageState extends State<StatusStaffPage>
         ],
       );
     }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [searchField, const SizedBox(height: 10), segmented],
@@ -582,7 +651,7 @@ class _StatusStaffPageState extends State<StatusStaffPage>
           borderRadius: BorderRadius.circular(16),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withOpacity(0.04),
+              color: Colors.black.withOpacity(.04),
               blurRadius: 8,
               offset: const Offset(0, 2),
             ),
@@ -597,7 +666,7 @@ class _StatusStaffPageState extends State<StatusStaffPage>
                 Container(
                   padding: const EdgeInsets.all(8),
                   decoration: BoxDecoration(
-                    color: color.withOpacity(0.12),
+                    color: color.withOpacity(.12),
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: Icon(icon, size: 18, color: color),
@@ -620,7 +689,6 @@ class _StatusStaffPageState extends State<StatusStaffPage>
               ],
             ),
             const SizedBox(height: 8),
-            // Label boleh turun ke baris kedua, tidak dipotong.
             Text(
               label,
               maxLines: 2,
@@ -679,6 +747,7 @@ class _StatusStaffPageState extends State<StatusStaffPage>
         ),
       ),
     );
+
     return Container(
       decoration: _card(),
       child: Column(
@@ -714,7 +783,9 @@ class _StatusStaffPageState extends State<StatusStaffPage>
     final ts = r['tasks'] as List<Map<String, dynamic>>;
     final now = DateTime.now();
 
+
     // Total tugas bulan ini dihitung dari tugas yang DIBERIKAN pada bulan ini.
+
     final currentMonthTasks = ts
         .where((t) => _givenIn(t, now.month, now.year))
         .length;
@@ -722,6 +793,8 @@ class _StatusStaffPageState extends State<StatusStaffPage>
     int count(String p) => ts
         .where((t) => t['prioritas'] == p && _givenIn(t, now.month, now.year))
         .length;
+
+    final activeCount = (r['active'] as List).length;
 
     return InkWell(
       onTap: () => _detail(r),
@@ -781,10 +854,18 @@ class _StatusStaffPageState extends State<StatusStaffPage>
             Expanded(
               flex: 12,
               child: Text(
+
+                '$activeCount/$_maxActiveTasks',
+                style: TextStyle(
+
                 '${(r['active'] as List).length}',
                 style: const TextStyle(
+
                   fontSize: AppTypography.small,
                   fontWeight: FontWeight.w600,
+                  color: activeCount >= _maxActiveTasks
+                      ? Colors.orange.shade800
+                      : _navy,
                 ),
               ),
             ),
@@ -949,7 +1030,15 @@ class _StatusStaffPageState extends State<StatusStaffPage>
             const SizedBox(height: 12),
             Row(
               children: [
+
+                _mobileStatBox(
+                  'Aktif',
+                  '${active.length}/$_maxActiveTasks',
+                  _blue,
+                ),
+
                 _mobileStatBox('Aktif', '${active.length}', _blue),
+
                 _mobileStatBox(
                   'Tinggi',
                   '${count('Tinggi')}',
@@ -1015,6 +1104,19 @@ class _StatusStaffPageState extends State<StatusStaffPage>
   Widget _workloadCard(List<Map<String, dynamic>> rows) {
     final now = DateTime.now();
 
+
+    int totalBy(String p) {
+      var n = 0;
+
+      for (final r in rows) {
+        for (final t in (r['tasks'] as List<Map<String, dynamic>>)) {
+          if (t['prioritas'] == p && _givenIn(t, now.month, now.year)) {
+            n++;
+          }
+        }
+      }
+
+
     // Jumlah tugas yang diberikan bulan ini untuk seluruh staff, per prioritas.
     int totalBy(String p) {
       var n = 0;
@@ -1023,6 +1125,7 @@ class _StatusStaffPageState extends State<StatusStaffPage>
           if (t['prioritas'] == p && _givenIn(t, now.month, now.year)) n++;
         }
       }
+
       return n;
     }
 
@@ -1045,7 +1148,6 @@ class _StatusStaffPageState extends State<StatusStaffPage>
                   child: CircleAvatar(radius: 4, backgroundColor: color),
                 ),
                 const SizedBox(width: 6),
-                // Dua baris (tanpa ellipsis) supaya tidak terpotong.
                 Flexible(
                   child: Text(
                     'Prioritas\n$label',
@@ -1071,6 +1173,7 @@ class _StatusStaffPageState extends State<StatusStaffPage>
         ),
       ),
     );
+
     return Container(
       padding: const EdgeInsets.all(18),
       decoration: _card(),
@@ -1124,7 +1227,11 @@ class _StatusStaffPageState extends State<StatusStaffPage>
                 SizedBox(width: 8),
                 Expanded(
                   child: Text(
+
+                    'Status karyawan ditentukan berdasarkan jumlah tugas yang sedang berlangsung. Pending tidak dihitung sebagai tugas aktif. Karyawan dianggap sibuk jika memiliki minimal 5 tugas aktif.',
+
                     'Status karyawan ditentukan per tanggal.\nSatu karyawan mengerjakan satu tugas dalam satu hari, termasuk tugas luar kantor.',
+
                     style: TextStyle(
                       fontSize: AppTypography.caption,
                       color: Color(0xFF475569),
@@ -1185,6 +1292,7 @@ class _StatusStaffPageState extends State<StatusStaffPage>
         ],
       ),
     );
+
     return Container(
       padding: const EdgeInsets.all(18),
       decoration: _card(),
@@ -1206,16 +1314,26 @@ class _StatusStaffPageState extends State<StatusStaffPage>
             Icons.check_circle,
             Colors.green.shade700,
             'Tersedia',
+
+            'Memiliki 0 sampai 4 tugas aktif',
+            'Masih bisa menerima tugas baru.',
+
             'Tidak ada tugas aktif hari ini',
             'Masih bisa menerima tugas baru pada hari ini.',
+
           ),
           const Divider(height: 8),
           item(
             Icons.work_rounded,
             Colors.orange.shade700,
             'Sibuk',
+
+            'Memiliki minimal 5 tugas aktif',
+            'Tidak tersedia untuk menerima tugas tambahan.',
+
             'Ada tugas aktif yang berjalan hari ini',
             'Tidak bisa diberi tugas di tanggal yang sama.',
+
           ),
         ],
       ),
@@ -1237,8 +1355,6 @@ class _StatusStaffPageState extends State<StatusStaffPage>
   );
 
   void _detail(Map<String, dynamic> row) {
-    // Pakai adminRoute (tanpa animasi) supaya langsung tampil, sama seperti
-    // perpindahan lewat sidebar, tanpa efek geser/berkedip.
     Navigator.push(
       context,
       adminRoute(
@@ -1251,7 +1367,7 @@ class _StatusStaffPageState extends State<StatusStaffPage>
   }
 }
 
-// ────────────────────────────── Halaman Detail ──────────────────────────────
+// ─────────────────────────── HALAMAN DETAIL STAFF ───────────────────────────
 
 class StatusStaffDetailPage extends StatefulWidget {
   final Map<String, dynamic> staff;
@@ -1275,17 +1391,22 @@ class _StatusStaffDetailPageState extends State<StatusStaffDetailPage> {
   @override
   void initState() {
     super.initState();
+
     final now = DateTime.now();
+
     _selectedMonth = now.month;
     _selectedYear = now.year;
 
     final years = <int>{now.year};
+
     for (final t in widget.tasks) {
       final a = t['mulai'] as DateTime?;
       final b = t['selesai'] as DateTime?;
+
       if (a != null) years.add(a.year);
       if (b != null) years.add(b.year);
     }
+
     _availableYears = years.toList()..sort();
   }
 
@@ -1295,7 +1416,7 @@ class _StatusStaffDetailPageState extends State<StatusStaffDetailPage> {
 
     showDialog(
       context: context,
-      builder: (BuildContext dialogContext) {
+      builder: (dialogContext) {
         return StatefulBuilder(
           builder: (context, setDialogState) {
             return AlertDialog(
@@ -1319,7 +1440,7 @@ class _StatusStaffDetailPageState extends State<StatusStaffDetailPage> {
                     },
                   ),
                   Text(
-                    "$tempYear",
+                    '$tempYear',
                     style: const TextStyle(
                       fontWeight: FontWeight.bold,
                       fontSize: 18,
@@ -1344,12 +1465,13 @@ class _StatusStaffDetailPageState extends State<StatusStaffDetailPage> {
                   itemCount: 12,
                   gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                     crossAxisCount: 3,
-                    childAspectRatio: 2.0,
+                    childAspectRatio: 2,
                     crossAxisSpacing: 8,
                     mainAxisSpacing: 8,
                   ),
                   itemBuilder: (context, index) {
-                    final isSelected = (index + 1) == tempMonth;
+                    final isSelected = index + 1 == tempMonth;
+
                     return InkWell(
                       onTap: () {
                         setDialogState(() {
@@ -1383,14 +1505,16 @@ class _StatusStaffDetailPageState extends State<StatusStaffDetailPage> {
                 TextButton(
                   onPressed: () {
                     final now = DateTime.now();
+
                     setState(() {
                       _selectedMonth = now.month;
                       _selectedYear = now.year;
                     });
+
                     Navigator.pop(dialogContext);
                   },
                   child: const Text(
-                    "Bulan Ini",
+                    'Bulan Ini',
                     style: TextStyle(color: Colors.grey),
                   ),
                 ),
@@ -1407,10 +1531,11 @@ class _StatusStaffDetailPageState extends State<StatusStaffDetailPage> {
                       _selectedYear = tempYear;
                       _selectedMonth = tempMonth;
                     });
+
                     Navigator.pop(dialogContext);
                   },
                   child: const Text(
-                    "Terapkan",
+                    'Terapkan',
                     style: TextStyle(fontWeight: FontWeight.bold),
                   ),
                 ),
@@ -1426,31 +1551,70 @@ class _StatusStaffDetailPageState extends State<StatusStaffDetailPage> {
   Widget build(BuildContext context) {
     final wide = MediaQuery.of(context).size.width >= 900;
 
-    // Daftar: semua tugas yang berjalan di bulan terpilih (termasuk yang
-    // diberikan bulan sebelumnya dan baru selesai di bulan ini).
     final filteredTasks = widget.tasks
         .where((t) => _overlapsMonth(t, _selectedMonth, _selectedYear))
         .toList();
 
+    // TUGAS AKTIF: hanya Berlangsung.
     final active = filteredTasks.where(_isActive).toList()
       ..sort((a, b) {
         final da = a['deadline'] as DateTime?;
-        final dbl = b['deadline'] as DateTime?;
-        if (da == null && dbl == null) return 0;
+        final db = b['deadline'] as DateTime?;
+
+        if (da == null && db == null) return 0;
         if (da == null) return 1;
-        if (dbl == null) return -1;
-        return da.compareTo(dbl);
+        if (db == null) return -1;
+
+        return da.compareTo(db);
       });
 
-    final others = filteredTasks.where((t) => !_isActive(t)).toList();
+    // PENDING: ditampilkan di bagian paling atas.
+    final pending =
+        filteredTasks.where((t) => t['status'] == 'Pending').toList()
+          ..sort((a, b) {
+            final da = a['deadline'] as DateTime?;
+            final db = b['deadline'] as DateTime?;
+
+            if (da == null && db == null) return 0;
+            if (da == null) return 1;
+            if (db == null) return -1;
+
+            return da.compareTo(db);
+          });
+
+    // Riwayat: semua status selain Pending dan Berlangsung.
+    final others =
+        filteredTasks
+            .where((t) => !_isActive(t) && t['status'] != 'Pending')
+            .toList()
+          ..sort((a, b) {
+            final da = a['deadline'] as DateTime?;
+            final db = b['deadline'] as DateTime?;
+
+            if (da == null && db == null) return 0;
+            if (da == null) return 1;
+            if (db == null) return -1;
+
+            return db.compareTo(da);
+          });
+
 
     // Kinerja: hanya tugas yang DIBERIKAN pada bulan terpilih.
+
     int count(String p) => widget.tasks
         .where(
           (t) =>
               t['prioritas'] == p && _givenIn(t, _selectedMonth, _selectedYear),
         )
         .length;
+
+
+    final totalPeriode = widget.tasks
+        .where((t) => _givenIn(t, _selectedMonth, _selectedYear))
+        .length;
+
+    // Status karyawan berdasarkan seluruh tugas Berlangsung.
+    final dynamicStatus = _isBusy(widget.tasks) ? 'Sibuk' : 'Tersedia';
 
     // Total seluruh tugas yang diberikan pada periode terpilih (semua prioritas).
     final int totalPeriode = widget.tasks
@@ -1463,15 +1627,15 @@ class _StatusStaffDetailPageState extends State<StatusStaffDetailPage> {
         ? 'Sibuk'
         : 'Tersedia';
 
+
     final phone =
         (widget.staff['no_hp'] ??
                 widget.staff['telepon'] ??
-                widget.staff['no_hp'] ??
                 widget.staff['phone'] ??
                 '-')
             .toString();
 
-    final Widget bodyContent = SingleChildScrollView(
+    final bodyContent = SingleChildScrollView(
       padding: EdgeInsets.all(wide ? 24 : 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1485,7 +1649,10 @@ class _StatusStaffDetailPageState extends State<StatusStaffDetailPage> {
             ),
             style: TextButton.styleFrom(foregroundColor: _blue),
           ),
+
           const SizedBox(height: 8),
+
+          // PROFIL STAFF
           Container(
             padding: const EdgeInsets.all(18),
             decoration: _card(),
@@ -1537,8 +1704,10 @@ class _StatusStaffDetailPageState extends State<StatusStaffDetailPage> {
               ],
             ),
           ),
+
           const SizedBox(height: 16),
 
+          // PERIODE KINERJA
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             decoration: _card(14),
@@ -1566,7 +1735,7 @@ class _StatusStaffDetailPageState extends State<StatusStaffDetailPage> {
                     decoration: BoxDecoration(
                       color: const Color(0xFFF0F4F8),
                       borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: _blue.withOpacity(0.3)),
+                      border: Border.all(color: _blue.withOpacity(.3)),
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
@@ -1594,8 +1763,10 @@ class _StatusStaffDetailPageState extends State<StatusStaffDetailPage> {
               ],
             ),
           ),
+
           const SizedBox(height: 16),
 
+          // TOTAL TUGAS AKTIF
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
@@ -1603,9 +1774,23 @@ class _StatusStaffDetailPageState extends State<StatusStaffDetailPage> {
               borderRadius: BorderRadius.circular(16),
               border: Border.all(color: _blue.withOpacity(.2)),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            child: Row(
               children: [
+
+                const Expanded(
+                  child: Text(
+                    'Total tugas aktif',
+                    style: TextStyle(fontWeight: FontWeight.bold, color: _navy),
+                  ),
+                ),
+                Text(
+                  '${active.length}/$_maxActiveTasks',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    color: _navy,
+                    fontSize: AppTypography.subtitle,
+                  ),
+
                 Row(
                   children: [
                     const Expanded(
@@ -1625,12 +1810,15 @@ class _StatusStaffDetailPageState extends State<StatusStaffDetailPage> {
                       ),
                     ),
                   ],
+
                 ),
               ],
             ),
           ),
+
           const SizedBox(height: 18),
 
+          // KINERJA PERIODE
           Text(
             'Kinerja Periode ${_months[_selectedMonth - 1]} $_selectedYear',
             style: const TextStyle(
@@ -1639,7 +1827,9 @@ class _StatusStaffDetailPageState extends State<StatusStaffDetailPage> {
               color: _navy,
             ),
           ),
+
           const SizedBox(height: 4),
+
           Text(
             'Dihitung dari tugas yang diberikan pada bulan ini.',
             style: TextStyle(
@@ -1647,7 +1837,9 @@ class _StatusStaffDetailPageState extends State<StatusStaffDetailPage> {
               color: Colors.grey.shade600,
             ),
           ),
+
           const SizedBox(height: 10),
+
           Row(
             children: [
               for (final p in const [
@@ -1707,8 +1899,25 @@ class _StatusStaffDetailPageState extends State<StatusStaffDetailPage> {
               ],
             ],
           ),
+
           const SizedBox(height: 18),
 
+          // ───────── PENDING DITAMPILKAN PALING ATAS ─────────
+          if (pending.isNotEmpty) ...[
+            const Text(
+              'Pending',
+              style: TextStyle(
+                fontSize: AppTypography.section,
+                fontWeight: FontWeight.bold,
+                color: _navy,
+              ),
+            ),
+            const SizedBox(height: 10),
+            _taskList(pending, ''),
+            const SizedBox(height: 18),
+          ],
+
+          // ───────── RINCIAN TUGAS AKTIF ─────────
           const Text(
             'Rincian Tugas Aktif',
             style: TextStyle(
@@ -1717,21 +1926,26 @@ class _StatusStaffDetailPageState extends State<StatusStaffDetailPage> {
               color: _navy,
             ),
           ),
+
           const SizedBox(height: 10),
+
           _taskList(
             active,
-            'Belum ada tugas aktif untuk karyawan pada periode ini.',
+            'Belum ada tugas yang sedang berlangsung pada periode ini.',
           ),
+
           Padding(
             padding: const EdgeInsets.only(top: 6),
             child: Text(
-              'Termasuk tugas yang diberikan bulan sebelumnya dan masih berjalan.',
+              'Hanya tugas dengan status Berlangsung yang dihitung sebagai tugas aktif.',
               style: TextStyle(
                 fontSize: AppTypography.caption,
                 color: Colors.grey.shade600,
               ),
             ),
           ),
+
+          // ───────── ANTREAN DAN RIWAYAT ─────────
           if (others.isNotEmpty) ...[
             const SizedBox(height: 18),
             const Text(
@@ -1770,6 +1984,8 @@ class _StatusStaffDetailPageState extends State<StatusStaffDetailPage> {
     );
   }
 
+  // ─────────────────────────── LIST TUGAS ───────────────────────────
+
   Widget _taskList(List<Map<String, dynamic>> list, String emptyText) {
     if (list.isEmpty) {
       return Container(
@@ -1785,6 +2001,7 @@ class _StatusStaffDetailPageState extends State<StatusStaffDetailPage> {
         ),
       );
     }
+
     return Container(
       decoration: _card(14),
       child: Column(

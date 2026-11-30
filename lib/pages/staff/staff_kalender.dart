@@ -152,9 +152,12 @@ class _StaffKalenderPageState extends State<StaffKalenderPage> {
 
         final tugasData = tugasDoc.data() ?? {};
 
-        final DateTime? tglMulai =
-            _asDate(tugasData['tanggal_mulai_tugas']) ??
-            _asDate(tugasData['tanggal_tugas_diberikan']);
+        final DateTime? tglDiberikan =
+            _asDate(tugasData['tanggal_tugas_diberikan']) ??
+            _asDate(tugasData['created_at']) ??
+            _asDate(assignmentData['tanggal_diberikan']) ??
+            _asDate(assignmentData['created_at']);
+        final DateTime? tglMulai = _asDate(tugasData['tanggal_mulai_tugas']);
         final DateTime? tglDeadline = _asDate(
           tugasData['tanggal_selesai_tugas'],
         );
@@ -168,9 +171,10 @@ class _StaffKalenderPageState extends State<StaffKalenderPage> {
         final String tenggatText = tglDeadline != null
             ? _tanggalJam(tglDeadline)
             : '-';
-        final String diberikanText = tglMulai != null
-            ? _tanggalJam(tglMulai)
+        final String diberikanText = tglDiberikan != null
+            ? _tanggalJam(tglDiberikan)
             : '-';
+        final String mulaiText = tglMulai != null ? _tanggalJam(tglMulai) : '-';
 
         final DateTime? tglSerah = _tglDiserahkan(assignmentData);
         final bool sudahSerah = const [
@@ -185,18 +189,25 @@ class _StaffKalenderPageState extends State<StaffKalenderPage> {
                   ? 'Sudah diserahkan (tanggal tidak tercatat)'
                   : 'Belum diserahkan');
 
-        if (tglMulai != null) {
-          final String keyMulai = _dateKey(tglMulai);
-          events.putIfAbsent(keyMulai, () => []).add({
+        // Titik kalender ditampilkan pada tanggal dimulainya tugas (tanggal_mulai_tugas).
+        final DateTime? tglTitik = tglMulai ?? tglDeadline ?? tglDiberikan;
+        if (tglTitik != null) {
+          final String keyTitik = _dateKey(tglTitik);
+          events.putIfAbsent(keyTitik, () => []).add({
             "penugasan_id": assignment.id,
             "title": judulTugas,
-            "time": _jam(tglMulai),
-            "type": "Tugas Diberikan",
+            "time": _jam(tglTitik),
+            "type": tglMulai != null
+                ? "Tanggal Mulai ($statusTampil)"
+                : "Batas Selesai ($statusTampil)",
             "is_deadline": false,
             "status": statusTampil,
             "raw_status": rawStatus,
             "tenggat": tenggatText,
             "diberikan": diberikanText,
+
+            "mulai": mulaiText,
+
             "diserahkan": diserahkanText,
             "sudah_serah": sudahSerah,
           });
@@ -871,10 +882,17 @@ class _StaffKalenderPageState extends State<StaffKalenderPage> {
                             ),
                             SizedBox(height: 4 * scale),
                             _infoRow(
-                              Icons.play_circle_outline_rounded,
+                              Icons.schedule_send_outlined,
                               kBiruSedang,
                               'Diberikan',
                               item["diberikan"].toString(),
+                              scale,
+                            ),
+                            _infoRow(
+                              Icons.play_circle_outline_rounded,
+                              kBiruSedang,
+                              'Tanggal mulai',
+                              (item["mulai"] ?? '-').toString(),
                               scale,
                             ),
                             _infoRow(

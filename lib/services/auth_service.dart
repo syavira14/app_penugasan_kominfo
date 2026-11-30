@@ -80,7 +80,7 @@ class AuthService {
             final primaryAdminEmail = parts.first.trim();
             final targetAdminUid = parts.length > 1 ? parts[1].trim() : '';
 
-            // Baca data profil Admin selagi masih dalam sesi terautentikasi (`logged() == true`)
+            // Baca data profil Atasan selagi masih dalam sesi terautentikasi (`logged() == true`)
             Map<String, dynamic>? fallbackAdminData;
             if (targetAdminUid.isNotEmpty) {
               try {
@@ -120,8 +120,8 @@ class AuthService {
                   return adminData;
                 }
               } on FirebaseAuthException catch (re) {
-                // Jika email utama Admin terkena too-many-requests, masuk kembali lewat
-                // akun jembatan ini dan gunakan profil Admin yang sudah dibaca!
+                // Jika email utama Atasan terkena too-many-requests, masuk kembali lewat
+                // akun jembatan ini dan gunakan profil Atasan yang sudah dibaca!
                 if (re.code == 'too-many-requests' &&
                     fallbackAdminData != null) {
                   await _auth.signInWithEmailAndPassword(

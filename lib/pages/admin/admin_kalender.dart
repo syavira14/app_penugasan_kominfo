@@ -221,9 +221,12 @@ class _AdminKalenderPageState extends State<AdminKalenderPage> {
                 .toString();
         final String staffNama = await _getStaffName(staffId);
 
-        final DateTime? tglMulai =
-            _asDate(tugasData['tanggal_mulai_tugas']) ??
-            _asDate(tugasData['tanggal_tugas_diberikan']);
+        final DateTime? tglDiberikan =
+            _asDate(tugasData['tanggal_tugas_diberikan']) ??
+            _asDate(tugasData['created_at']) ??
+            _asDate(assignmentData['tanggal_diberikan']) ??
+            _asDate(assignmentData['created_at']);
+        final DateTime? tglMulai = _asDate(tugasData['tanggal_mulai_tugas']);
         final DateTime? tglDeadline = _asDate(
           tugasData['tanggal_selesai_tugas'],
         );
@@ -236,9 +239,10 @@ class _AdminKalenderPageState extends State<AdminKalenderPage> {
         final String tenggatText = tglDeadline != null
             ? _tanggalJam(tglDeadline)
             : '-';
-        final String diberikanText = tglMulai != null
-            ? _tanggalJam(tglMulai)
+        final String diberikanText = tglDiberikan != null
+            ? _tanggalJam(tglDiberikan)
             : '-';
+        final String mulaiText = tglMulai != null ? _tanggalJam(tglMulai) : '-';
 
         final DateTime? tglSerah = _tglDiserahkan(assignmentData);
         final bool sudahSerah = const [
@@ -253,37 +257,24 @@ class _AdminKalenderPageState extends State<AdminKalenderPage> {
                   ? 'Sudah diserahkan (tanggal tidak tercatat)'
                   : 'Belum diserahkan');
 
-        if (tglMulai != null) {
-          events.putIfAbsent(_dateKey(tglMulai), () => []).add({
+        // Titik kalender ditampilkan pada tanggal dimulainya tugas (tanggal_mulai_tugas).
+        final DateTime? tglTitik = tglMulai ?? tglDeadline ?? tglDiberikan;
+        if (tglTitik != null) {
+          events.putIfAbsent(_dateKey(tglTitik), () => []).add({
             "penugasan_id": assignment.id,
             "tugas_id": tugasId,
             "title": judulTugas,
-            "time": _jam(tglMulai),
-            "type": "Tugas Diberikan",
+            "time": _jam(tglTitik),
+            "type": tglMulai != null
+                ? "Tanggal Mulai ($statusTampil)"
+                : "Batas Selesai ($statusTampil)",
             "is_deadline": false,
             "status": statusTampil,
             "raw_status": rawStatus,
             "staff_nama": staffNama,
             "tenggat": tenggatText,
             "diberikan": diberikanText,
-            "diserahkan": diserahkanText,
-            "sudah_serah": sudahSerah,
-          });
-        }
-
-        if (tglDeadline != null) {
-          events.putIfAbsent(_dateKey(tglDeadline), () => []).add({
-            "penugasan_id": assignment.id,
-            "tugas_id": tugasId,
-            "title": judulTugas,
-            "time": _jam(tglDeadline),
-            "type": "Batas Selesai ($statusTampil)",
-            "is_deadline": true,
-            "status": statusTampil,
-            "raw_status": rawStatus,
-            "staff_nama": staffNama,
-            "tenggat": tenggatText,
-            "diberikan": diberikanText,
+            "mulai": mulaiText,
             "diserahkan": diserahkanText,
             "sudah_serah": sudahSerah,
           });
@@ -819,10 +810,17 @@ class _AdminKalenderPageState extends State<AdminKalenderPage> {
 
                             // Tanggal diberikan, tenggat & diserahkan
                             _infoRow(
-                              Icons.play_circle_outline_rounded,
+                              Icons.schedule_send_outlined,
                               kBiruSedang,
                               'Diberikan',
                               item["diberikan"].toString(),
+                              scale,
+                            ),
+                            _infoRow(
+                              Icons.play_circle_outline_rounded,
+                              kBiruSedang,
+                              'Tanggal mulai',
+                              (item["mulai"] ?? '-').toString(),
                               scale,
                             ),
                             _infoRow(

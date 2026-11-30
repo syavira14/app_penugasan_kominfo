@@ -1692,7 +1692,7 @@ class _RiwayatTugasStaffPageState extends State<RiwayatTugasStaffPage>
         decoration: BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: _periodActive ? blue : Colors.transparent),
+          border: Border.all(color: Colors.transparent),
           boxShadow: [
             BoxShadow(
               color: Colors.black.withOpacity(0.05),
@@ -1721,27 +1721,12 @@ class _RiwayatTugasStaffPageState extends State<RiwayatTugasStaffPage>
       ),
     );
 
-    final resetButton = TextButton.icon(
-      onPressed: (_periodActive || pencarian.isNotEmpty)
-          ? () => setState(() {
-              _selectedMonth = 0;
-              _selectedYear = 0;
-              pencarian = '';
-              page = 0;
-            })
-          : null,
-      icon: const Icon(Icons.restart_alt_rounded, size: 18),
-      label: const Text('Reset'),
-    );
-
     if (wide) {
       return Row(
         children: [
           Expanded(child: _searchBar()),
           const SizedBox(width: 12),
           calendarPickerButton,
-          const SizedBox(width: 8),
-          resetButton,
         ],
       );
     }
@@ -1751,13 +1736,7 @@ class _RiwayatTugasStaffPageState extends State<RiwayatTugasStaffPage>
       children: [
         _searchBar(),
         const SizedBox(height: 10),
-        Row(
-          children: [
-            Expanded(child: calendarPickerButton),
-            const SizedBox(width: 8),
-            resetButton,
-          ],
-        ),
+        calendarPickerButton,
       ],
     );
   }
@@ -1814,11 +1793,12 @@ class _RiwayatTugasStaffPageState extends State<RiwayatTugasStaffPage>
               children: [
                 head('No', 5),
                 head('Nama Staff', 22),
-                head('Judul Tugas', 24),
+                head('Judul Tugas', 20),
                 head('Prioritas', 12),
-                head('Tanggal Mulai', 13),
-                head('Tanggal Selesai', 13),
-                head('Status', 11),
+                head('Tanggal Mulai', 12),
+                head('Tanggal Selesai', 12),
+                head('Status', 10),
+                head('Aksi', 7),
               ],
             ),
           ),
@@ -1842,9 +1822,103 @@ class _RiwayatTugasStaffPageState extends State<RiwayatTugasStaffPage>
     );
   }
 
+  Future<void> _deleteRiwayatAssignment(String penugasanId) async {
+    final db = FirebaseFirestore.instance;
+    final penRef = db.collection('penugasan').doc(penugasanId);
+
+    for (final sub in const [
+      'riwayat_status',
+      'riwayat_revisi',
+      'riwayat_pengumpulan',
+    ]) {
+      final subSnap = await penRef.collection(sub).get();
+      for (final doc in subSnap.docs) {
+        try {
+          await doc.reference.delete();
+        } catch (_) {}
+      }
+    }
+
+    try {
+      final kendalaSnap = await db
+          .collection('laporan_kendala')
+          .where('penugasan_id', isEqualTo: penugasanId)
+          .get();
+      for (final kDoc in kendalaSnap.docs) {
+        final riwayatSnap = await kDoc.reference.collection('riwayat').get();
+        for (final rDoc in riwayatSnap.docs) {
+          try {
+            await rDoc.reference.delete();
+          } catch (_) {}
+        }
+        try {
+          await kDoc.reference.delete();
+        } catch (_) {}
+      }
+    } catch (_) {}
+
+    await penRef.delete();
+  }
+
+  Future<void> _confirmDeleteRiwayat(Map<String, dynamic> t) async {
+    final penugasanId = _s(t['id']);
+    if (penugasanId.isEmpty) return;
+    final judul = _s(t['judul']).isEmpty ? 'Tugas ini' : _s(t['judul']);
+    final staff = _s(t['staff']).isEmpty ? 'Staff' : _s(t['staff']);
+
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text('Hapus Riwayat Tugas?'),
+        content: Text(
+          'Riwayat tugas "$judul" untuk $staff akan dihapus permanen.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogCtx, false),
+            child: const Text('Batal'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(dialogCtx, true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.redAccent,
+              foregroundColor: Colors.white,
+              elevation: 0,
+            ),
+            child: const Text('Hapus'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm != true || !mounted) return;
+
+    try {
+      await _deleteRiwayatAssignment(penugasanId);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Riwayat tugas berhasil dihapus'),
+          backgroundColor: Color(0xFF16A34A),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Gagal menghapus riwayat tugas: $e'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+    }
+  }
+
   Widget _tableRow(Map<String, dynamic> t, int no) {
     return InkWell(
       onTap: () => _showDetailPopup(t),
+      onLongPress: () => _confirmDeleteRiwayat(t),
+      onSecondaryTap: () => _confirmDeleteRiwayat(t),
       child: Container(
         margin: const EdgeInsets.symmetric(horizontal: 12),
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 11),
@@ -1894,7 +1968,7 @@ class _RiwayatTugasStaffPageState extends State<RiwayatTugasStaffPage>
               ),
             ),
             Expanded(
-              flex: 24,
+              flex: 20,
               child: Padding(
                 padding: const EdgeInsets.only(right: 10),
                 child: Text(
@@ -1913,27 +1987,42 @@ class _RiwayatTugasStaffPageState extends State<RiwayatTugasStaffPage>
               ),
             ),
             Expanded(
-              flex: 13,
+              flex: 12,
               child: Text(
                 _fmt(t['mulai'] as DateTime?),
                 style: const TextStyle(fontSize: AppTypography.small),
               ),
             ),
             Expanded(
-              flex: 13,
+              flex: 12,
               child: Text(
                 _fmt(t['selesai'] as DateTime?),
                 style: const TextStyle(fontSize: AppTypography.small),
               ),
             ),
             Expanded(
-              flex: 11,
+              flex: 10,
               child: Align(
                 alignment: Alignment.centerLeft,
                 child: _donePill(
                   _s(t['status_akhir']) == 'dihentikan'
                       ? 'Dihentikan'
                       : 'Selesai',
+                ),
+              ),
+            ),
+            Expanded(
+              flex: 7,
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: IconButton(
+                  tooltip: 'Hapus riwayat',
+                  onPressed: () => _confirmDeleteRiwayat(t),
+                  icon: const Icon(
+                    Icons.delete_outline_rounded,
+                    color: Colors.redAccent,
+                    size: 20,
+                  ),
                 ),
               ),
             ),
@@ -1977,6 +2066,8 @@ class _RiwayatTugasStaffPageState extends State<RiwayatTugasStaffPage>
               child: InkWell(
                 borderRadius: BorderRadius.circular(16),
                 onTap: () => _showDetailPopup(t),
+                onLongPress: () => _confirmDeleteRiwayat(t),
+                onSecondaryTap: () => _confirmDeleteRiwayat(t),
                 child: Padding(
                   padding: const EdgeInsets.all(14),
                   child: Row(
@@ -2018,6 +2109,16 @@ class _RiwayatTugasStaffPageState extends State<RiwayatTugasStaffPage>
                         _s(t['status_akhir']) == 'dihentikan'
                             ? 'Dihentikan'
                             : 'Selesai',
+                      ),
+                      const SizedBox(width: 4),
+                      IconButton(
+                        tooltip: 'Hapus riwayat',
+                        onPressed: () => _confirmDeleteRiwayat(t),
+                        icon: const Icon(
+                          Icons.delete_outline_rounded,
+                          color: Colors.redAccent,
+                          size: 20,
+                        ),
                       ),
                     ],
                   ),

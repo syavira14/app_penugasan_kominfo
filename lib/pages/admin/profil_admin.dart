@@ -26,7 +26,7 @@ class _ProfilAdminPageState extends State<ProfilAdminPage> {
   static const Color blueLight = AppPalette.sky;
   static const Color bgLight = AppPalette.background;
 
-  // Index "Profil Admin" di AdminSidebar
+  // Index "Profil Atasan" di AdminSidebar
   static const int _sidebarIndex = 7;
   static const double _sidebarBreakpoint = 900;
 
@@ -166,7 +166,7 @@ class _ProfilAdminPageState extends State<ProfilAdminPage> {
   }
 
   // ===========================================================
-  // UBAH DATA PROFIL ADMIN (Nama, Jabatan, NIP, No. HP, Email, Password)
+  // UBAH DATA PROFIL ATASAN (Nama, Jabatan, NIP, No. HP, Email, Password)
   // Semua kolom dapat diubah dan disimpan untuk mendukung mutasi atasan.
   // ===========================================================
   static const Color _loginTitle = AppPalette.navy;
@@ -410,7 +410,7 @@ class _ProfilAdminPageState extends State<ProfilAdminPage> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  'Ubah Data Profil Admin',
+                                  'Ubah Data Profil Atasan',
                                   style: TextStyle(
                                     color: _loginTitle,
                                     fontSize: AppTypography.heading,
@@ -812,7 +812,7 @@ class _ProfilAdminPageState extends State<ProfilAdminPage> {
               Expanded(
                 child: Column(
                   children: [
-                    AdminHeader(title: 'Profil Admin', showSidebar: wide),
+                    AdminHeader(title: 'Profil Atasan', showSidebar: wide),
                     Expanded(
                       child: _isLoading
                           ? const Center(

@@ -37,12 +37,8 @@ class _DetailTugasAdminPageState extends State<DetailTugasAdminPage> {
   static const int _sidebarIndex = 2; // posisi menu Kelola Tugas di sidebar
   static const Color abuBorder = Color(0xFFE1E5F0);
 
-  // Batas kuota tugas per staff sesuai aturan Status Staff:
-  // - Maksimal 5 tugas aktif yang sedang dikerjakan pada satu waktu.
-  // - Maksimal 15 tugas per bulan: Rendah maks 5, Sedang maks 5, Tinggi maks 5.
+  // Batas tugas aktif per staff: maksimal 5 tugas aktif dalam satu waktu.
   static const int _maxActiveTugas = 5;
-  static const int _maxPerPrioritasBulanan = 5;
-  static const int _maxTotalBulanan = 15;
 
   static const List<String> _namaBulanList = [
     'Januari',
@@ -369,27 +365,14 @@ class _DetailTugasAdminPageState extends State<DetailTugasAdminPage> {
     String? prioritasOverride,
   }) {
     final refDate = targetMonth ?? _tanggalMulai ?? DateTime.now();
-    final prioKey = _normPrioritas(prioritasOverride ?? _prioritas);
-    final prioLabel = _labelPrioritas(prioKey);
-    final bulanLabel = '${_namaBulanList[refDate.month - 1]} ${refDate.year}';
     final nama = _staffName(staffId);
     final stats = _hitungKuotaStaff(staffId, targetMonth: refDate);
 
     final int active = stats['active'] ?? 0;
-    final int monthlyTotal = stats['monthlyTotal'] ?? 0;
-    final int prioCount = stats[prioKey] ?? 0;
 
     if (active >= _maxActiveTugas) {
       return 'Staf $nama sedang memiliki $active/$_maxActiveTugas tugas aktif. '
           'Selesaikan tugas aktif terlebih dahulu sebelum memberikan tugas baru.';
-    }
-    if (monthlyTotal >= _maxTotalBulanan) {
-      return 'Total tugas bulanan $nama pada $bulanLabel sudah penuh '
-          '($monthlyTotal/$_maxTotalBulanan tugas).';
-    }
-    if (prioCount >= _maxPerPrioritasBulanan) {
-      return 'Kuota prioritas $prioLabel untuk $nama pada $bulanLabel sudah mencapai batas '
-          '($prioCount/$_maxPerPrioritasBulanan tugas). Gunakan prioritas lain yang masih tersedia.';
     }
     return null;
   }
@@ -816,9 +799,19 @@ class _DetailTugasAdminPageState extends State<DetailTugasAdminPage> {
       }
 
       for (final old in oldAssignments.docs) {
-        final staffId = (old.data()['staff_id'] ?? '').toString();
+        final oldData = old.data();
+        final staffId = (oldData['staff_id'] ?? '').toString();
+        final oldStatus = (oldData['status'] ?? 'pending')
+            .toString()
+            .toLowerCase()
+            .trim();
 
         if (!_stafDipilih.contains(staffId)) {
+          if (oldStatus != 'pending' && oldStatus != 'dihentikan') {
+            throw StateError(
+              'Staf ${_staffName(staffId)} sudah memulai tugas ($oldStatus) dan tidak dapat dihapus dari penugasan.',
+            );
+          }
           batch.delete(old.reference);
         }
       }
@@ -1708,8 +1701,24 @@ class _DetailTugasAdminPageState extends State<DetailTugasAdminPage> {
     return _namaStaff[uid] ?? 'Staf tidak ditemukan';
   }
 
+  String? _statusPenugasanStaff(String staffId) {
+    for (final doc in _penugasan) {
+      final data = doc.data();
+      if ((data['staff_id'] ?? '').toString() == staffId) {
+        return (data['status'] ?? 'pending').toString().toLowerCase().trim();
+      }
+    }
+    return null;
+  }
+
+  bool _stafTerkunci(String staffId) {
+    final st = _statusPenugasanStaff(staffId);
+    if (st == null || st.isEmpty) return false;
+    return st != 'pending' && st != 'dihentikan';
+  }
+
   Color _statusColor(String status) {
-    switch (status) {
+    switch (status.toLowerCase().trim()) {
       case 'disetujui':
         return AppTaskStatus.color('disetujui');
 
@@ -1721,6 +1730,9 @@ class _DetailTugasAdminPageState extends State<DetailTugasAdminPage> {
 
       case 'revisi':
         return AppTaskStatus.color('berlangsung');
+
+      case 'terkendala':
+        return AppTaskStatus.color('terkendala');
 
       default:
         return Colors.grey;
@@ -2073,18 +2085,9 @@ class _DetailTugasAdminPageState extends State<DetailTugasAdminPage> {
           value: _prioritas,
           decoration: _dekorasi(hint: 'Pilih prioritas'),
           items: const [
-            DropdownMenuItem(
-              value: 'rendah',
-              child: Text('Rendah (Maks. 5/bulan per staf)'),
-            ),
-            DropdownMenuItem(
-              value: 'sedang',
-              child: Text('Sedang (Maks. 5/bulan per staf)'),
-            ),
-            DropdownMenuItem(
-              value: 'tinggi',
-              child: Text('Tinggi (Maks. 5/bulan per staf)'),
-            ),
+            DropdownMenuItem(value: 'rendah', child: Text('Rendah')),
+            DropdownMenuItem(value: 'sedang', child: Text('Sedang')),
+            DropdownMenuItem(value: 'tinggi', child: Text('Tinggi')),
           ],
           onChanged: widget.modeLihat
               ? null
@@ -2111,8 +2114,7 @@ class _DetailTugasAdminPageState extends State<DetailTugasAdminPage> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    'Aturan kuota staf ($bulanLabel): maksimal $_maxActiveTugas tugas aktif dalam satu waktu. '
-                    'Total kuota $_maxTotalBulanan tugas/bulan (Rendah $_maxPerPrioritasBulanan, Sedang $_maxPerPrioritasBulanan, Tinggi $_maxPerPrioritasBulanan).',
+                    'Aturan tugas staf: maksimal $_maxActiveTugas tugas aktif dalam satu waktu.',
                     style: const TextStyle(
                       fontSize: AppTypography.caption,
                       color: biruTua,
@@ -2154,33 +2156,49 @@ class _DetailTugasAdminPageState extends State<DetailTugasAdminPage> {
               final err = widget.modeLihat ? null : _cekBatasKuotaStaff(uid);
               final stats = _hitungKuotaStaff(uid);
               final active = stats['active'] ?? 0;
-              final monthly = stats['monthlyTotal'] ?? 0;
-              return Chip(
+              final bool locked = _stafTerkunci(uid);
+              final bool canRemove = !widget.modeLihat && !locked;
+              final chip = Chip(
                 backgroundColor: err != null
                     ? const Color(0xFFFFEBEE)
                     : const Color(0xFFEAF3FC),
                 side: err != null
                     ? BorderSide(color: Colors.red.shade300)
                     : BorderSide.none,
+                avatar: !widget.modeLihat && locked
+                    ? const Icon(
+                        Icons.lock_outline,
+                        size: 15,
+                        color: biruSedang,
+                      )
+                    : null,
                 label: Text(
-                  '${_staffName(uid)} (Aktif $active/$_maxActiveTugas • Bulan $monthly/$_maxTotalBulanan)',
+                  '${_staffName(uid)} (Aktif $active/$_maxActiveTugas)',
                   style: TextStyle(
                     fontSize: AppTypography.small,
                     fontWeight: FontWeight.w600,
                     color: err != null ? Colors.red.shade800 : biruTua,
                   ),
                 ),
-                deleteIcon: widget.modeLihat
-                    ? null
-                    : const Icon(Icons.close, size: 16),
-                onDeleted: widget.modeLihat
-                    ? null
-                    : () {
+                deleteIcon: canRemove
+                    ? const Icon(Icons.close, size: 16)
+                    : null,
+                onDeleted: canRemove
+                    ? () {
                         setState(() {
                           _stafDipilih.remove(uid);
                         });
-                      },
+                      }
+                    : null,
               );
+              if (!widget.modeLihat && locked) {
+                return Tooltip(
+                  message:
+                      'Staf sudah memulai tugas dan tidak dapat dihapus dari penugasan',
+                  child: chip,
+                );
+              }
+              return chip;
             }).toList(),
           ),
         if (!widget.modeLihat) ...[
@@ -2213,10 +2231,6 @@ class _DetailTugasAdminPageState extends State<DetailTugasAdminPage> {
                   final staffId = staff['id'].toString();
                   final stats = _hitungKuotaStaff(staffId);
                   final int active = stats['active'] ?? 0;
-                  final int rendah = stats['rendah'] ?? 0;
-                  final int sedang = stats['sedang'] ?? 0;
-                  final int tinggi = stats['tinggi'] ?? 0;
-                  final int monthlyTotal = stats['monthlyTotal'] ?? 0;
                   final String? alasanPenuh = _cekBatasKuotaStaff(staffId);
                   final bool isFull = alasanPenuh != null;
 
@@ -2225,12 +2239,6 @@ class _DetailTugasAdminPageState extends State<DetailTugasAdminPage> {
                   if (active >= _maxActiveTugas) {
                     badgeText = 'Penuh (5 Aktif)';
                     badgeColor = Colors.red.shade700;
-                  } else if (monthlyTotal >= _maxTotalBulanan) {
-                    badgeText = 'Penuh (15/15)';
-                    badgeColor = Colors.red.shade700;
-                  } else if (isFull) {
-                    badgeText = '${_labelPrioritas(_prioritas)} Penuh (5/5)';
-                    badgeColor = Colors.orange.shade800;
                   }
 
                   return ListTile(
@@ -2286,8 +2294,7 @@ class _DetailTugasAdminPageState extends State<DetailTugasAdminPage> {
                         if ((staff['jabatan'] ?? '').toString().isNotEmpty)
                           Text((staff['jabatan'] ?? '').toString()),
                         Text(
-                          'Aktif: $active/$_maxActiveTugas • Bulan ini: $monthlyTotal/$_maxTotalBulanan '
-                          '(T:$tinggi/5 S:$sedang/5 R:$rendah/5)',
+                          'Aktif: $active/$_maxActiveTugas',
                           style: TextStyle(
                             fontSize: AppTypography.caption,
                             color: isFull

@@ -219,23 +219,412 @@ class _KelolaTugasPageState extends State<KelolaTugasPage> {
 
   // ───────────────────────────── Aksi ─────────────────────────────
 
-  Future<void> _pilihTanggal() async {
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: _selectedDate ?? DateTime.now(),
-      firstDate: DateTime(2020),
-      lastDate: DateTime(2100),
-      helpText: 'Pilih tanggal tugas',
-      cancelText: 'Batal',
-      confirmText: 'Pilih',
-    );
+  static const List<String> _namaBulanId = [
+    'Januari',
+    'Februari',
+    'Maret',
+    'April',
+    'Mei',
+    'Juni',
+    'Juli',
+    'Agustus',
+    'September',
+    'Oktober',
+    'November',
+    'Desember',
+  ];
 
-    if (picked != null) {
-      setState(() {
-        _selectedDate = picked;
-        _page = 0;
-      });
-    }
+  static const List<String> _singkatBulanId = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'Mei',
+    'Jun',
+    'Jul',
+    'Agu',
+    'Sep',
+    'Okt',
+    'Nov',
+    'Des',
+  ];
+
+  static const List<String> _hariId = [
+    'Sen',
+    'Sel',
+    'Rab',
+    'Kam',
+    'Jum',
+    'Sab',
+    'Ming',
+  ];
+
+  Future<void> _pilihTanggal() async {
+    final now = DateTime.now();
+    DateTime viewMonth = DateTime(
+      (_selectedDate ?? now).year,
+      (_selectedDate ?? now).month,
+      1,
+    );
+    DateTime? tempPicked = _selectedDate;
+    bool pickingMonthYear = false;
+    int tempYear = viewMonth.year;
+    int tempMonth = viewMonth.month;
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          final int daysInMonth = DateTime(
+            viewMonth.year,
+            viewMonth.month + 1,
+            0,
+          ).day;
+          final int firstWeekday = viewMonth.weekday;
+          final int prevMonthDays = DateTime(
+            viewMonth.year,
+            viewMonth.month,
+            0,
+          ).day;
+          final int leadingPadding = firstWeekday - 1;
+          final int totalCells =
+              ((leadingPadding + daysInMonth) / 7).ceil() * 7;
+
+          return Dialog(
+            backgroundColor: Colors.white,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 360),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (pickingMonthYear) ...[
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          IconButton(
+                            icon: const Icon(
+                              Icons.chevron_left,
+                              color: AppColors.biruSedang,
+                            ),
+                            onPressed: () => setDialogState(() => tempYear--),
+                          ),
+                          Text(
+                            '$tempYear',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: AppTypography.subtitle,
+                              color: AppColors.biruTua,
+                            ),
+                          ),
+                          IconButton(
+                            icon: const Icon(
+                              Icons.chevron_right,
+                              color: AppColors.biruSedang,
+                            ),
+                            onPressed: () => setDialogState(() => tempYear++),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      SizedBox(
+                        height: 210,
+                        child: GridView.builder(
+                          shrinkWrap: true,
+                          itemCount: 12,
+                          gridDelegate:
+                              const SliverGridDelegateWithFixedCrossAxisCount(
+                                crossAxisCount: 3,
+                                childAspectRatio: 2.0,
+                                crossAxisSpacing: 8,
+                                mainAxisSpacing: 8,
+                              ),
+                          itemBuilder: (_, index) {
+                            final m = index + 1;
+                            final isSel = m == tempMonth;
+                            return InkWell(
+                              borderRadius: BorderRadius.circular(12),
+                              onTap: () => setDialogState(() {
+                                tempMonth = m;
+                                viewMonth = DateTime(tempYear, tempMonth, 1);
+                                pickingMonthYear = false;
+                              }),
+                              child: Container(
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  color: isSel
+                                      ? AppColors.biruSedang
+                                      : const Color(0xFFF8FAFC),
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: Text(
+                                  _singkatBulanId[index],
+                                  style: TextStyle(
+                                    fontWeight: isSel
+                                        ? FontWeight.bold
+                                        : FontWeight.w600,
+                                    color: isSel
+                                        ? Colors.white
+                                        : AppColors.biruTua,
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton(
+                          onPressed: () => setDialogState(() {
+                            pickingMonthYear = false;
+                          }),
+                          child: const Text(
+                            'Kembali',
+                            style: TextStyle(color: AppColors.biruSedang),
+                          ),
+                        ),
+                      ),
+                    ] else ...[
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          IconButton(
+                            visualDensity: VisualDensity.compact,
+                            icon: const Icon(
+                              Icons.chevron_left,
+                              color: AppColors.biruSedang,
+                              size: 26,
+                            ),
+                            onPressed: () => setDialogState(() {
+                              viewMonth = DateTime(
+                                viewMonth.year,
+                                viewMonth.month - 1,
+                                1,
+                              );
+                            }),
+                          ),
+                          InkWell(
+                            onTap: () => setDialogState(() {
+                              tempYear = viewMonth.year;
+                              tempMonth = viewMonth.month;
+                              pickingMonthYear = true;
+                            }),
+                            borderRadius: BorderRadius.circular(8),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 4,
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    '${_namaBulanId[viewMonth.month - 1]} ${viewMonth.year}',
+                                    style: const TextStyle(
+                                      fontSize: AppTypography.body,
+                                      fontWeight: FontWeight.bold,
+                                      color: AppColors.biruTua,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 2),
+                                  const Icon(
+                                    Icons.arrow_drop_down,
+                                    size: 20,
+                                    color: AppColors.biruSedang,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            visualDensity: VisualDensity.compact,
+                            icon: const Icon(
+                              Icons.chevron_right,
+                              color: AppColors.biruSedang,
+                              size: 26,
+                            ),
+                            onPressed: () => setDialogState(() {
+                              viewMonth = DateTime(
+                                viewMonth.year,
+                                viewMonth.month + 1,
+                                1,
+                              );
+                            }),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceAround,
+                        children: _hariId.map((day) {
+                          final isMing = day == 'Ming';
+                          return Expanded(
+                            child: Text(
+                              day,
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: AppTypography.small,
+                                color: isMing
+                                    ? Colors.red.shade600
+                                    : Colors.grey.shade600,
+                              ),
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                      const Divider(height: 14),
+                      GridView.builder(
+                        shrinkWrap: true,
+                        physics: const NeverScrollableScrollPhysics(),
+                        itemCount: totalCells,
+                        gridDelegate:
+                            const SliverGridDelegateWithFixedCrossAxisCount(
+                              crossAxisCount: 7,
+                              childAspectRatio: 1.25,
+                              mainAxisSpacing: 3,
+                              crossAxisSpacing: 3,
+                            ),
+                        itemBuilder: (context, index) {
+                          DateTime date;
+                          bool isCurrentMonth = true;
+
+                          if (index < leadingPadding) {
+                            final int dayNum =
+                                prevMonthDays - (leadingPadding - index - 1);
+                            date = DateTime(
+                              viewMonth.year,
+                              viewMonth.month - 1,
+                              dayNum,
+                            );
+                            isCurrentMonth = false;
+                          } else if (index >= leadingPadding + daysInMonth) {
+                            final int dayNum =
+                                index - (leadingPadding + daysInMonth) + 1;
+                            date = DateTime(
+                              viewMonth.year,
+                              viewMonth.month + 1,
+                              dayNum,
+                            );
+                            isCurrentMonth = false;
+                          } else {
+                            final int dayNum = index - leadingPadding + 1;
+                            date = DateTime(
+                              viewMonth.year,
+                              viewMonth.month,
+                              dayNum,
+                            );
+                          }
+
+                          final bool isSelected =
+                              tempPicked != null &&
+                              date.year == tempPicked!.year &&
+                              date.month == tempPicked!.month &&
+                              date.day == tempPicked!.day;
+                          final bool isSunday = date.weekday == DateTime.sunday;
+
+                          return InkWell(
+                            onTap: () => setDialogState(() {
+                              tempPicked = date;
+                              if (!isCurrentMonth) {
+                                viewMonth = DateTime(date.year, date.month, 1);
+                              }
+                            }),
+                            borderRadius: BorderRadius.circular(12),
+                            child: Container(
+                              decoration: BoxDecoration(
+                                color: isSelected
+                                    ? AppColors.biruSedang
+                                    : Colors.transparent,
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              alignment: Alignment.center,
+                              child: Text(
+                                '${date.day}',
+                                style: TextStyle(
+                                  fontSize: AppTypography.small,
+                                  fontWeight:
+                                      isSelected || (isSunday && isCurrentMonth)
+                                      ? FontWeight.bold
+                                      : FontWeight.normal,
+                                  color: isSelected
+                                      ? Colors.white
+                                      : (!isCurrentMonth
+                                            ? Colors.grey.shade400
+                                            : (isSunday
+                                                  ? Colors.red.shade600
+                                                  : Colors.black87)),
+                                ),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          TextButton(
+                            onPressed: () {
+                              setState(() {
+                                _selectedDate = null;
+                                _page = 0;
+                              });
+                              Navigator.pop(dialogCtx);
+                            },
+                            child: const Text(
+                              'Semua Tanggal',
+                              style: TextStyle(color: AppColors.biruSedang),
+                            ),
+                          ),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              TextButton(
+                                onPressed: () => Navigator.pop(dialogCtx),
+                                child: Text(
+                                  'Batal',
+                                  style: TextStyle(color: Colors.grey.shade600),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              ElevatedButton(
+                                onPressed: () {
+                                  setState(() {
+                                    _selectedDate = tempPicked;
+                                    _page = 0;
+                                  });
+                                  Navigator.pop(dialogCtx);
+                                },
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: AppColors.biruSedang,
+                                  foregroundColor: Colors.white,
+                                  elevation: 0,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                ),
+                                child: const Text('Pilih'),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
   }
 
   Future<void> _bukaTambahTugas() async {
@@ -629,11 +1018,9 @@ class _KelolaTugasPageState extends State<KelolaTugasPage> {
 
   BoxDecoration _toolbarBoxDecoration({bool active = false}) {
     return BoxDecoration(
-      color: active ? const Color(0xFFEAF3FC) : Colors.white,
+      color: Colors.white,
       borderRadius: BorderRadius.circular(16),
-      border: active
-          ? Border.all(color: AppColors.biruSedang.withOpacity(0.45))
-          : null,
+      border: Border.all(color: Colors.transparent),
       boxShadow: [
         BoxShadow(
           color: Colors.black.withOpacity(0.05),
@@ -732,7 +1119,7 @@ class _KelolaTugasPageState extends State<KelolaTugasPage> {
   Widget _dateFilterButton({bool expanded = false}) {
     final bool hasDate = _selectedDate != null;
     final String label = hasDate
-        ? '${_selectedDate!.day.toString().padLeft(2, '0')}/${_selectedDate!.month.toString().padLeft(2, '0')}/${_selectedDate!.year}'
+        ? '${_selectedDate!.day} ${_singkatBulanId[_selectedDate!.month - 1]} ${_selectedDate!.year}'
         : 'Tanggal';
 
     return Container(
@@ -753,8 +1140,8 @@ class _KelolaTugasPageState extends State<KelolaTugasPage> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     const Icon(
-                      Icons.calendar_today_rounded,
-                      size: 16,
+                      Icons.calendar_month_rounded,
+                      size: 18,
                       color: AppColors.biruSedang,
                     ),
                     const SizedBox(width: 8),

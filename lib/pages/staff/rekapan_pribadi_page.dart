@@ -13,9 +13,6 @@ const _navy = Color(0xFF1A1464);
 const _blue = Color(0xFF1D5FA0);
 const _sky = Color(0xFF4FA6DE);
 const _bg = Color(0xFFF7F9FB);
-const _maxActive = 5; // maksimal tugas aktif bersamaan
-const _maxMonthlyTotal = 15; // kuota tugas per bulan
-const _maxPerPriority = 5; // kuota per prioritas
 
 const _months = [
   'Januari',
@@ -91,10 +88,35 @@ DateTime? _parseDate(dynamic v) {
 String _fmtDate(DateTime? d) =>
     d == null ? '-' : '${d.day} ${_shortMonths[d.month - 1]} ${d.year}';
 
-bool _isActive(Map<String, dynamic> t) =>
-    t['status'] != 'Selesai' && t['status'] != 'Antrean';
+/// Tugas aktif adalah tugas yang sudah mulai dikerjakan staff.
+/// Pending dan Antrean belum dihitung aktif; Selesai sudah tidak aktif.
+bool _isActive(Map<String, dynamic> t) {
+  final status = (t['status'] ?? 'Pending').toString().toLowerCase();
+  return status == 'berlangsung' ||
+      status == 'dikumpulkan' ||
+      status == 'revisi' ||
+      status == 'terkendala';
+}
 
-/// Kuota bulanan dihitung dari bulan tugas DIBERIKAN (tanggal mulai).
+/// Status staff mengikuti halaman Status Staff: Sibuk jika sudah memiliki
+/// minimal 5 tugas aktif, bukan berdasarkan rentang tanggal tugas.
+bool _isBusy(List<Map<String, dynamic>> tasks) =>
+    tasks.where(_isActive).length >= 5;
+
+int _otherStatusOrder(Map<String, dynamic> task) {
+  switch ((task['status'] ?? 'Pending').toString()) {
+    case 'Pending':
+      return 0;
+    case 'Antrean':
+      return 1;
+    case 'Selesai':
+      return 2;
+    default:
+      return 3;
+  }
+}
+
+/// Total tugas dihitung dari bulan tugas DIBERIKAN (tanggal mulai).
 bool _givenIn(Map<String, dynamic> t, int month, int year) {
   final d = t['mulai'] as DateTime?;
   return d != null && d.month == month && d.year == year;
@@ -404,9 +426,15 @@ class _RekapanPribadiPageState extends State<RekapanPribadiPage> {
     final inMonth = all.where((t) => _overlapsMonth(t, m, y)).toList();
     final active = inMonth.where(_isActive).toList()..sort(_byDeadline);
     final others = inMonth.where((t) => !_isActive(t)).toList()
-      ..sort((a, b) => _byDeadline(b, a));
+      ..sort((a, b) {
+        final statusOrder = _otherStatusOrder(
+          a,
+        ).compareTo(_otherStatusOrder(b));
+        if (statusOrder != 0) return statusOrder;
+        return _byDeadline(a, b);
+      });
 
-    // Kuota/kinerja: hanya tugas yang DIBERIKAN pada bulan terpilih.
+    // Kinerja: hanya tugas yang DIBERIKAN pada bulan terpilih.
     final given = all.where((t) => _givenIn(t, m, y)).toList();
     final total = given.length;
     final selesai = given.where((t) => t['status'] == 'Selesai').length;
@@ -415,6 +443,11 @@ class _RekapanPribadiPageState extends State<RekapanPribadiPage> {
     final persen = total > 0 ? selesai / total : 0.0;
     int count(String p) => given.where((t) => t['prioritas'] == p).length;
 
+    // Sama seperti halaman Status Staff: Sibuk jika total tugas aktif
+    // sudah mencapai 5. Pending dan Antrean tidak masuk hitungan.
+    final int totalTugasAktif = all.where(_isActive).length;
+    final bool sibukHariIni = _isBusy(all);
+
     return ResponsiveContent(
       child: SingleChildScrollView(
         physics: const BouncingScrollPhysics(),
@@ -422,11 +455,11 @@ class _RekapanPribadiPageState extends State<RekapanPribadiPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _profileCard(active.length >= _maxActive, scale),
+            _profileCard(sibukHariIni, scale),
             SizedBox(height: 14 * scale),
             _periodCard(scale),
             SizedBox(height: 14 * scale),
-            _activeCard(active.length, scale),
+            _activeCard(totalTugasAktif, scale),
             SizedBox(height: 20 * scale),
 
             _sectionTitle(
@@ -468,7 +501,7 @@ class _RekapanPribadiPageState extends State<RekapanPribadiPage> {
             ),
             if (others.isNotEmpty) ...[
               SizedBox(height: 20 * scale),
-              _sectionTitle('Antrean & Riwayat', scale),
+              _sectionTitle('Pending, Antrean & Riwayat', scale),
               _taskList(others, '', scale),
             ],
           ],
@@ -663,7 +696,7 @@ class _RekapanPribadiPageState extends State<RekapanPribadiPage> {
             children: [
               Expanded(
                 child: Text(
-                  'Tugas aktif periode ini',
+                  'Total tugas aktif',
                   style: TextStyle(
                     fontWeight: FontWeight.bold,
                     color: _navy,
@@ -672,7 +705,7 @@ class _RekapanPribadiPageState extends State<RekapanPribadiPage> {
                 ),
               ),
               Text(
-                '$activeCount/$_maxActive',
+                '$activeCount/5',
                 style: TextStyle(
                   fontWeight: FontWeight.bold,
                   color: _navy,
@@ -681,20 +714,12 @@ class _RekapanPribadiPageState extends State<RekapanPribadiPage> {
               ),
             ],
           ),
-          SizedBox(height: 10 * scale),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(8),
-            child: LinearProgressIndicator(
-              value: (activeCount / _maxActive).clamp(0.0, 1.0),
-              minHeight: 10,
-              backgroundColor: Colors.white,
-              valueColor: const AlwaysStoppedAnimation(_blue),
-            ),
-          ),
           SizedBox(height: 6 * scale),
           Text(
-            'Maksimal $_maxActive tugas aktif secara bersamaan',
-            style: TextStyle(fontSize: 11 * scale, color: Colors.grey.shade600),
+            activeCount >= 5
+                ? 'Batas maksimal tercapai. Status karyawan: Sibuk.'
+                : 'Masih dapat menerima ${5 - activeCount} tugas aktif lagi sebelum berstatus Sibuk.',
+            style: TextStyle(fontSize: 11 * scale, color: Colors.grey.shade700),
           ),
         ],
       ),
@@ -727,24 +752,12 @@ class _RekapanPribadiPageState extends State<RekapanPribadiPage> {
             ],
           ),
           SizedBox(height: 6 * scale),
-          RichText(
-            text: TextSpan(
-              text: '$n',
-              style: TextStyle(
-                fontSize: 24 * scale,
-                fontWeight: FontWeight.bold,
-                color: color,
-              ),
-              children: [
-                TextSpan(
-                  text: ' /$_maxPerPriority',
-                  style: TextStyle(
-                    fontSize: 12 * scale,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.grey.shade600,
-                  ),
-                ),
-              ],
+          Text(
+            '$n',
+            style: TextStyle(
+              fontSize: 24 * scale,
+              fontWeight: FontWeight.bold,
+              color: color,
             ),
           ),
         ],
@@ -822,7 +835,7 @@ class _RekapanPribadiPageState extends State<RekapanPribadiPage> {
           SizedBox(height: 14 * scale),
           Row(
             children: [
-              stat('Kuota Bulan Ini', '$total/$_maxMonthlyTotal', _navy),
+              stat('Total Tugas', '$total', _navy),
               stat('Selesai', '$selesai', Colors.green.shade700),
               stat('Berjalan', '$berjalan', Colors.orange.shade800),
               stat('Terkendala', '$terkendala', Colors.red.shade700),

@@ -23,7 +23,7 @@ class StaffAdminException implements Exception {
   String toString() => message;
 }
 
-/// Layanan administrasi akun staf, mutasi profil admin/staf, sinkronisasi riwayat
+/// Layanan administrasi akun staf, mutasi profil atasan, sinkronisasi riwayat
 /// kendala, serta pembukaan & pengunduhan file in-app (tanpa membuka browser).
 class StaffAdminApi {
   static const String nipDomain = '@simtas.internal';

@@ -7,7 +7,7 @@ import 'package:flutter/material.dart';
 import '../../theme/app_theme.dart';
 import 'package:image_picker/image_picker.dart';
 
-import '/widgets/admin_header.dart';
+import '../../widgets/admin_header.dart';
 import '../../models/user_model.dart';
 import '../../services/staff_admin_api.dart';
 import '../auth/login_page.dart';

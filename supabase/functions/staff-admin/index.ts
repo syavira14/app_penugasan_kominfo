@@ -3,7 +3,7 @@
 // Memakai Firebase service account lewat REST API Google, jadi Firebase
 // cukup di paket gratis (Spark).
 //
-// Secret yang dibutuhkan (lihat PETUNJUK_SETUP.md):
+// Secret yang dibutuhkan (lihat README.md):
 //   FIREBASE_SERVICE_ACCOUNT_B64 = isi file service account JSON, di-base64
 //
 // Deploy:  supabase functions deploy staff-admin --no-verify-jwt

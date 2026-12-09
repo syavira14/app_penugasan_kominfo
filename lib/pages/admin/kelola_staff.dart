@@ -4,7 +4,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import '../../theme/app_theme.dart';
 import 'package:image_picker/image_picker.dart';
-import '/widgets/admin_header.dart';
+import '../../widgets/admin_header.dart';
 import 'admin_sidebar.dart';
 import 'status_staff.dart';
 import '../../services/staff_admin_api.dart';
